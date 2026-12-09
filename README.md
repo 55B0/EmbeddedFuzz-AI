@@ -2,7 +2,7 @@
 
 *Exploring AI-Assisted Protocol Fuzzing for Embedded Systems*
 
-> **Phase 2 complete.** Four conventional generators use a shared Python harness, independent protocol oracle and exact-input replay. Tested on Windows with Python 3.11 and MSVC.
+> **Phase 3 offline workflow complete.** A LangGraph workflow with a scripted model and four conventional generators use the same Python harness, independent protocol oracle and replay format. Live LLM evaluation remains planned.
 
 Embedded software often accepts compact binary messages that must be parsed safely despite malformed or unexpected input. Fuzzing can exercise these parsers, but different test generation strategies may reach different behaviors at different costs.
 
@@ -40,7 +40,7 @@ LangGraph is proposed for planning and adaptation. Deterministic Python code wil
 | Markdown and Mermaid | Project documentation and proposed architecture | In use |
 | C | Local synthetic target | Implemented and tested on Windows |
 | Python | Harness, four generators, protocol oracle and replay | Implemented |
-| LangGraph `StateGraph` | Bounded AI-assisted test generation | Planned |
+| LangGraph `StateGraph` | Bounded proposal and feedback loop | Tested with a scripted model |
 | Coverage tooling and an LLM provider | Instrumentation and optional agent inference | To be selected |
 
 ## Roadmap
@@ -48,7 +48,7 @@ LangGraph is proposed for planning and adaptation. Deterministic Python code wil
 - [x] **Phase 0:** Scope, proposed architecture, research plan, and public documentation.
 - [x] **Phase 1:** Documented binary protocol and local C reference and challenge targets.
 - [x] **Phase 2:** Shared execution harness, conventional baselines, saved inputs, and basic replay.
-- [ ] **Phase 3:** Bounded LangGraph agent with structured output and mock-model tests.
+- [x] **Phase 3:** Bounded LangGraph agent with structured output and mock-model tests.
 - [ ] **Phase 4:** Coverage guidance, failure minimization, and improved deduplication.
 - [ ] **Phase 5:** Reproducible benchmarking and comparison.
 - [ ] **Phase 6:** Optional hardware integration.
@@ -87,6 +87,21 @@ python -m embeddedfuzz.fuzz --target build/fault-1.exe --strategy protocol --cou
 The two randomized strategies use a local PRNG with seed 0 by default. Fixed lists stop when exhausted. The execution cap defaults to 32 and accepts 1 through 1000. Duplicates run and count toward the cap.
 
 Each run creates a new directory under `artifacts/` with one replayable JSON file per execution and a `summary.json` containing counts and configuration. Use the printed case path with `--replay` below. Exit 1 flags failing cases, including expected findings on challenge builds. Multiple cases may expose the same fault. These diagnostic runs do not establish comparative performance.
+
+### Try the offline LangGraph workflow
+
+After building the C targets, install the optional dependency in your Python environment. On Linux omit the executable suffix.
+
+```sh
+python -m pip install -r requirements-agent.txt
+python -m unittest discover -s tests -p test_agent.py
+python -m embeddedfuzz.agent --target build/fault-2.exe --count 2
+python -m embeddedfuzz.agent --target build/fault-2.exe --count 2 --no-feedback
+```
+
+Both runs begin with sensor 0. Given a successful response, the scripted model tries sensor 2. The challenge target accepts this invalid ID, so the first command running the agent exits with 1. With feedback withheld, the script chooses ECHO and exits with 0. This demonstrates routing with a controlled example. It provides no evidence about live LLM effectiveness.
+
+The graph accepts a JSON array of up to 256 byte integers. A malformed protocol frame can reach the target. An invalid model response consumes a call and skips execution. The defaults allow four executions, eight calls (`--max-calls`), two retries per proposal, five seconds of waiting per model call and a 30-second deadline for starting new work. An incomplete run exits with 2. Each run writes a summary and replayable cases under `artifacts/`. The demo runs offline without credentials.
 
 ### Record and replay a failure
 

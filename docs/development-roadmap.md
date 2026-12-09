@@ -1,6 +1,6 @@
 # Development roadmap
 
-Phases 0 through 2 are complete. Phase 1 builds and conformance checks passed on Windows with MSVC 14.44.
+Phases 0 through 3 are complete through the offline mock workflow. Phase 1 builds and conformance checks passed on Windows with MSVC 14.44.
 
 ## Phase 0 — Foundation
 
@@ -28,7 +28,7 @@ Phases 0 through 2 are complete. Phase 1 builds and conformance checks passed on
 
 ## Phase 3 — Bounded AI workflow
 
-- [ ] One LangGraph workflow with structured output and mock-model tests.
+- [x] One LangGraph workflow with structured output and mock-model tests.
 - **Learning:** Workflow state, schema validation, feedback, and independent budget enforcement.
 - **Outcome:** A mock model proposes a case, receives permitted feedback, and stops at a configured limit.
 - **Acceptance:** Tests cover malformed output, exhausted budgets, bounded retries, and provider failure; generated code is never executed; the workflow supports feedback-enabled and feedback-withheld conditions without hidden outcome leakage.
@@ -60,4 +60,4 @@ Phases 0 through 2 are complete. Phase 1 builds and conformance checks passed on
 
 ## Recommended next task
 
-Start Phase 3 with a mock model that proposes a structured byte array and receives bounded feedback through the existing harness.
+Start Phase 4 by minimizing one replayable mismatch while preserving its symptom. Document the grouping rule before counting distinct failures.

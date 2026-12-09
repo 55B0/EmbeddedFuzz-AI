@@ -1,0 +1,165 @@
+"""Offline LangGraph experiment with a scripted proposal model."""
+
+import argparse
+import json
+import time
+from pathlib import Path
+from queue import Empty, Queue
+from tempfile import mkdtemp
+from threading import Thread
+from typing import TypedDict
+
+from langgraph.graph import END, START, StateGraph
+
+from .generators import frame
+from .harness import execute
+from .replay import binary_hash, save
+
+
+class State(TypedDict):
+    calls: int
+    executions: int
+    failures: int
+    retries: int
+    feedback: str | None
+    request: bytes | None
+    stop: str
+
+
+def mock_model(index, feedback):
+    """Illustrate a feedback decision using only public protocol rules."""
+    if index == 0:
+        request = frame(2, b"\x00")
+    elif index == 1 and feedback == "SUCCESS":
+        request = frame(2, b"\x02")
+    elif feedback == "RESPONSE_MISMATCH":
+        request = frame(2, b"\x03")
+    else:
+        request = frame(3, bytes(index % 66))
+    return json.dumps(list(request))
+
+
+def decode(raw):
+    if not isinstance(raw, str) or len(raw) > 2048:
+        raise ValueError("invalid response size or type")
+    values = json.loads(raw)
+    if not isinstance(values, list) or len(values) > 256:
+        raise ValueError("expected at most 256 bytes")
+    if any(type(value) is not int or not 0 <= value <= 255 for value in values):
+        raise ValueError("invalid byte")
+    return bytes(values)
+
+
+def propose_with_timeout(model, index, feedback, seconds):
+    replies = Queue(maxsize=1)
+
+    def call():
+        try:
+            replies.put((model(index, feedback), None))
+        except Exception as error:
+            replies.put((None, type(error).__name__))
+
+    Thread(target=call, daemon=True).start()
+    return replies.get(timeout=seconds)
+
+
+def run(target, directory, *, count=4, max_calls=8, feedback=True,
+        model=mock_model, seconds=30):
+    if not (1 <= count <= 100 and 1 <= max_calls <= 200 and 0 < seconds <= 300):
+        raise ValueError("count must be 1–100, calls 1–200 and seconds in (0, 300]")
+    digest = binary_hash(target)
+    directory.mkdir(parents=True, exist_ok=True)
+    folder = Path(mkdtemp(prefix="agent-", dir=directory))
+    print(f"Records: {folder}")
+    deadline = time.monotonic() + seconds
+    config = {"feedback": feedback, "count": count, "max_calls": max_calls,
+              "seconds": seconds, "model": "scripted" if model is mock_model else "custom"}
+    attempts = []
+
+    def propose(state):
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            return {"stop": "deadline"}
+        index = state["executions"]
+        observation = state["feedback"] if feedback else None
+        attempt = {"index": index, "feedback": observation}
+        attempts.append(attempt)
+        update = {"calls": state["calls"] + 1, "request": None}
+        try:
+            raw, error = propose_with_timeout(model, index, observation, min(5, remaining))
+        except Empty:
+            attempt["error"] = "timeout"
+            return {**update, "stop": "model_timeout"}
+        if error:
+            attempt["error"] = error
+        else:
+            try:
+                update["request"] = decode(raw)
+                attempt["response"] = raw
+            except (ValueError, RecursionError):
+                attempt["error"] = "invalid_response"
+        if "error" in attempt:
+            update["retries"] = state["retries"] + 1
+            if update["retries"] > 2:
+                update["stop"] = "retry_limit"
+        return update
+
+    def test(state):
+        if time.monotonic() >= deadline:
+            return {"stop": "deadline"}
+        result = execute(target, state["request"])
+        if result.classification == "HARNESS_ERROR":
+            return {"stop": "harness_error"}
+        number = state["executions"] + 1
+        save(folder / f"case-{number:04d}.json", result, digest,
+             source="langgraph", generation={**config, "call": state["calls"]})
+        print(f"{number}: {result.request.hex(' ')} -> {result.classification}")
+        failed = result.classification not in ("SUCCESS", "EXPECTED_REJECTION")
+        return {"executions": number, "retries": 0, "request": None,
+                "feedback": result.classification if feedback else None,
+                "failures": state["failures"] + int(failed)}
+
+    def route(state):
+        if state["stop"] or state["executions"] >= count:
+            return END
+        if state["request"] is not None:
+            return "test"
+        return END if state["calls"] >= max_calls else "propose"
+
+    graph = StateGraph(State)
+    graph.add_node("propose", propose)
+    graph.add_node("test", test)
+    graph.add_edge(START, "propose")
+    for node in ("propose", "test"):
+        graph.add_conditional_edges(node, route)
+    initial = State(calls=0, executions=0, failures=0, retries=0,
+                    feedback=None, request=None, stop="")
+    final = graph.compile().invoke(initial, {"recursion_limit": 2 * max_calls + 2})
+    stop = final["stop"] or ("complete" if final["executions"] == count else "call_limit")
+    summary = {**config, "stop": stop, "calls": final["calls"],
+               "executions": final["executions"], "failures": final["failures"],
+               "attempts": attempts}
+    (folder / "summary.json").write_text(json.dumps(summary, indent=2), encoding="utf-8")
+    print(f"Stopped: {stop}, {final['calls']} calls, {final['executions']} executions")
+    return summary
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--target", required=True, type=Path)
+    parser.add_argument("--count", type=int, default=4)
+    parser.add_argument("--max-calls", type=int, default=8)
+    parser.add_argument("--no-feedback", action="store_true")
+    args = parser.parse_args()
+    try:
+        report = run(args.target, Path("artifacts"), count=args.count,
+                     max_calls=args.max_calls, feedback=not args.no_feedback)
+    except (OSError, ValueError) as error:
+        parser.error(str(error))
+    if report["stop"] != "complete":
+        return 2
+    return int(report["failures"] > 0)
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

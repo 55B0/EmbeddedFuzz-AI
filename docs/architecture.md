@@ -1,6 +1,8 @@
 # Proposed architecture
 
-**Status:** The C targets, Python process harness, independent protocol oracle, four conventional generators, JSON recording and replay are implemented. The AI workflow and comparative evaluation are planned.
+**Status:** The C targets, Python process harness, independent protocol oracle, four conventional generators, JSON recording and replay are implemented. LangGraph runs with a scripted model. Live inference and comparative evaluation are planned.
+
+The offline graph alternates between proposing a JSON byte array and testing validated bytes. The model sees only the execution index and optionally the last outcome category. The controller handles retry and call limits. A model timeout stops the graph and bounds the caller's wait. A live provider adapter will need its own request cancellation and usage controls.
 
 ## Smallest useful system
 
