@@ -6,13 +6,31 @@ from pathlib import Path
 
 from .harness import execute
 from .oracle import describe
+from .replay import binary_hash, replay, save
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--target", type=Path, help="Run only this executable")
     parser.add_argument("--hex", type=bytes.fromhex, help="One request in hex")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--save", type=Path, help="Record a single --hex request to a new JSON file")
+    mode.add_argument("--replay", type=Path, help="Verify a saved case twice with --target")
     args = parser.parse_args()
+    if args.replay:
+        if not args.target or args.hex is not None:
+            parser.error("--replay requires --target and uses the saved request")
+        try:
+            return replay(args.replay, args.target)
+        except (OSError, ValueError, RecursionError) as error:
+            parser.error(str(error))
+    if args.save:
+        if not args.target or args.hex is None:
+            parser.error("--save requires --target and --hex")
+        try:
+            digest = binary_hash(args.target)
+        except OSError as error:
+            parser.error(str(error))
     suffix = ".exe" if os.name == "nt" else ""
     targets = [Path("build") / (name + suffix)
                for name in ("reference", "fault-1", "fault-2", "fault-3")]
@@ -38,6 +56,12 @@ def main():
                 print("   ", result.stderr.decode(errors="replace"))
                 status = 2
                 break
+            if args.save:
+                try:
+                    save(args.save, result, digest)
+                except OSError as error:
+                    parser.error(str(error))
+                print("    saved", args.save)
             if result.classification not in ("SUCCESS", "EXPECTED_REJECTION"):
                 status = max(status, 1)
             if result.classification == "RESPONSE_MISMATCH" or args.hex is not None:

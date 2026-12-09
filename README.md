@@ -2,7 +2,7 @@
 
 *Exploring AI-Assisted Protocol Fuzzing for Embedded Systems*
 
-> **Phase 2 in progress.** The Python harness checks binary responses against an independent protocol oracle. The four C builds and the diagnostic suite have been tested on Windows.
+> **Phase 2 complete.** Four conventional generators use a shared Python harness, independent protocol oracle and exact-input replay. Tested on Windows with Python 3.11 and MSVC.
 
 Embedded software often accepts compact binary messages that must be parsed safely despite malformed or unexpected input. Fuzzing can exercise these parsers, but different test generation strategies may reach different behaviors at different costs.
 
@@ -39,7 +39,7 @@ LangGraph is proposed for planning and adaptation. Deterministic Python code wil
 | --- | --- | --- |
 | Markdown and Mermaid | Project documentation and proposed architecture | In use |
 | C | Local synthetic target | Implemented and tested on Windows |
-| Python | Harness and protocol oracle | Implemented. Generators and replay are planned. |
+| Python | Harness, four generators, protocol oracle and replay | Implemented |
 | LangGraph `StateGraph` | Bounded AI-assisted test generation | Planned |
 | Coverage tooling and an LLM provider | Instrumentation and optional agent inference | To be selected |
 
@@ -47,7 +47,7 @@ LangGraph is proposed for planning and adaptation. Deterministic Python code wil
 
 - [x] **Phase 0:** Scope, proposed architecture, research plan, and public documentation.
 - [x] **Phase 1:** Documented binary protocol and local C reference and challenge targets.
-- [ ] **Phase 2:** Shared execution harness, conventional baselines, saved inputs, and basic replay.
+- [x] **Phase 2:** Shared execution harness, conventional baselines, saved inputs, and basic replay.
 - [ ] **Phase 3:** Bounded LangGraph agent with structured output and mock-model tests.
 - [ ] **Phase 4:** Coverage guidance, failure minimization, and improved deduplication.
 - [ ] **Phase 5:** Reproducible benchmarking and comparison.
@@ -67,6 +67,41 @@ python -m embeddedfuzz --hex "45 46 01 02 01 00 FF"
 The first command sends five fixed diagnostic requests to each build. Expect one mismatch per challenge variant and none on the reference. The second command checks an invalid sensor ID. Use `--target build/reference.exe` on Windows or `--target build/reference` on Linux to select just the reference.
 
 Exit codes are 0 for agreement including correct rejections, 1 for observed failures (expected in the challenge demo), and 2 for usage or launch errors. The harness accepts up to 256 input bytes and allows two seconds per target process and 4096 bytes per output stream. Use only the local single-process test targets.
+
+### Run a generator
+
+After building the targets, try the following from the repository root. Omit the executable suffix on Linux.
+
+```sh
+python -m embeddedfuzz.fuzz --target build/reference.exe --strategy mutation --seed 42 --count 48
+python -m embeddedfuzz.fuzz --target build/fault-1.exe --strategy protocol --count 43
+```
+
+| Strategy | Input selection |
+| --- | --- |
+| `random` | Uniform length from 0 through 256 and random bytes |
+| `mutation` | One bit flip, deletion, insertion or replacement on a randomly selected normal request |
+| `boundary` | 32 fixed cases around payload, sensor ID, length and framing limits |
+| `protocol` | 43 fixed cases covering commands, versions, structural errors and payload combinations |
+
+The two randomized strategies use a local PRNG with seed 0 by default. Fixed lists stop when exhausted. The execution cap defaults to 32 and accepts 1 through 1000. Duplicates run and count toward the cap.
+
+Each run creates a new directory under `artifacts/` with one replayable JSON file per execution and a `summary.json` containing counts and configuration. Use the printed case path with `--replay` below. Exit 1 flags failing cases, including expected findings on challenge builds. Multiple cases may expose the same fault. These diagnostic runs do not establish comparative performance.
+
+### Record and replay a failure
+
+After building the Windows targets, run these commands individually. On Linux omit the executable suffix.
+
+```sh
+python -m embeddedfuzz --target build/fault-2.exe --hex "45 46 01 02 01 00 FF" --save artifacts/sensor.json
+python -m embeddedfuzz --target build/fault-2.exe --replay artifacts/sensor.json
+```
+
+The first command exits with 1 because the challenge target accepts sensor 255. It saves the request, expected and actual responses, diagnostics, exit code, classification, timing, limits and binary hash. Choose a new filename for each recording.
+
+Replay checks the selected binary's SHA-256 and runs the saved bytes twice in fresh processes. Exit 0 means both observations match, including the original failure. Timing can vary. Exit 1 indicates changed behavior and exit 2 indicates a setup or record error.
+
+### Build the C targets
 
 On Windows, open the **x64 Native Tools Command Prompt for VS 2022** with the C++ Build Tools and Windows SDK installed. Run from the repository root:
 

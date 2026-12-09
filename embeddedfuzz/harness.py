@@ -20,6 +20,8 @@ class Result:
     exit_code: int | None
     elapsed_ms: float
     classification: str
+    timeout: float
+    output_limit: int
 
 
 def execute(target: Path, request: bytes, *, timeout=2.0, output_limit=4096):
@@ -86,4 +88,5 @@ def execute(target: Path, request: bytes, *, timeout=2.0, output_limit=4096):
     else:
         classification = "EXPECTED_REJECTION" if expected[0] else "SUCCESS"
     return Result(str(target), request, expected, bytes(stdout), bytes(stderr),
-                  exit_code, (time.monotonic() - started) * 1000, classification)
+                  exit_code, (time.monotonic() - started) * 1000, classification,
+                  timeout, output_limit)

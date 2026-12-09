@@ -1,6 +1,6 @@
 # Proposed architecture
 
-**Status:** The C targets, Python process harness, and independent protocol oracle are implemented. The diagnostic suite uses fixed cases. Generators, persistent records, replay, and comparative evaluation are planned.
+**Status:** The C targets, Python process harness, independent protocol oracle, four conventional generators, JSON recording and replay are implemented. The AI workflow and comparative evaluation are planned.
 
 ## Smallest useful system
 

@@ -1,6 +1,6 @@
 # Development roadmap
 
-Phases 0 and 1 are complete. Phase 1 builds and conformance checks passed on Windows with MSVC 14.44.
+Phases 0 through 2 are complete. Phase 1 builds and conformance checks passed on Windows with MSVC 14.44.
 
 ## Phase 0 — Foundation
 
@@ -20,7 +20,7 @@ Phases 0 and 1 are complete. Phase 1 builds and conformance checks passed on Win
 
 ## Phase 2 — Harness, baselines, and replay
 
-- [ ] Shared bounded harness, four conventional generators, and exact-input replay.
+- [x] Shared bounded harness, four conventional generators, and exact-input replay.
 - **Learning:** Subprocess control, reproducible generation, outcome classification, and artifact design.
 - **Outcome:** A saved baseline input can be replayed against the same target.
 - **Acceptance:** All generators use the shared harness; malformed protocol bytes reach the target; timeout and output limits work; seeds and configurations are recorded; exact bytes and outcomes survive replay; candidate and execution counters are distinct.
@@ -60,4 +60,4 @@ Phases 0 and 1 are complete. Phase 1 builds and conformance checks passed on Win
 
 ## Recommended next task
 
-Start Phase 2 with a Python harness that runs one saved request against a selected target, enforces a timeout, and records the exact request and observed response so the case can be replayed.
+Start Phase 3 with a mock model that proposes a structured byte array and receives bounded feedback through the existing harness.
