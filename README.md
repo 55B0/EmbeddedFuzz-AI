@@ -2,7 +2,7 @@
 
 *Exploring AI-Assisted Protocol Fuzzing for Embedded Systems*
 
-> **Status: Phase 1 complete.** The C reference target and three challenge variants passed conformance checks on Windows with Visual Studio 2022 Build Tools.
+> **Phase 2 in progress.** The Python harness checks binary responses against an independent protocol oracle. The four C builds and the diagnostic suite have been tested on Windows.
 
 Embedded software often accepts compact binary messages that must be parsed safely despite malformed or unexpected input. Fuzzing can exercise these parsers, but different test generation strategies may reach different behaviors at different costs.
 
@@ -39,7 +39,7 @@ LangGraph is proposed for planning and adaptation. Deterministic Python code wil
 | --- | --- | --- |
 | Markdown and Mermaid | Project documentation and proposed architecture | In use |
 | C | Local synthetic target | Implemented and tested on Windows |
-| Python | Shared harness, baselines, evaluation | Planned |
+| Python | Harness and protocol oracle | Implemented. Generators and replay are planned. |
 | LangGraph `StateGraph` | Bounded AI-assisted test generation | Planned |
 | Coverage tooling and an LLM provider | Instrumentation and optional agent inference | To be selected |
 
@@ -56,6 +56,17 @@ LangGraph is proposed for planning and adaptation. Deterministic Python code wil
 Milestones and acceptance criteria are in the [development roadmap](docs/development-roadmap.md). The [protocol specification](docs/protocol-design.md) defines the Phase 1 wire format.
 
 ## Getting started
+
+After building the targets below, run these commands from the repository root with Python 3.10 or later.
+
+```sh
+python -m embeddedfuzz
+python -m embeddedfuzz --hex "45 46 01 02 01 00 FF"
+```
+
+The first command sends five fixed diagnostic requests to each build. Expect one mismatch per challenge variant and none on the reference. The second command checks an invalid sensor ID. Use `--target build/reference.exe` on Windows or `--target build/reference` on Linux to select just the reference.
+
+Exit codes are 0 for agreement including correct rejections, 1 for observed failures (expected in the challenge demo), and 2 for usage or launch errors. The harness accepts up to 256 input bytes and allows two seconds per target process and 4096 bytes per output stream. Use only the local single-process test targets.
 
 On Windows, open the **x64 Native Tools Command Prompt for VS 2022** with the C++ Build Tools and Windows SDK installed. Run from the repository root:
 
