@@ -8,7 +8,7 @@ from itertools import islice
 from pathlib import Path
 from tempfile import mkdtemp
 
-from .generators import candidates
+from .generators import CORPUS, candidates, mutations
 from .harness import execute
 from .replay import binary_hash, save
 
@@ -24,11 +24,22 @@ def run(target, strategy, seed, count, output):
     outcomes = Counter()
     failures = 0
     generated = 0
-    for generated, request in enumerate(islice(candidates(strategy, seed), count), 1):
-        result = execute(target, request)
+    pool = list(CORPUS)
+    mask = 0
+    guided = strategy == "guided"
+    inputs = mutations(seed, pool) if guided else candidates(strategy, seed)
+    for generated, request in enumerate(islice(inputs, count), 1):
+        result = execute(target, request, trace=guided)
         if result.classification == "HARNESS_ERROR":
             print(result.stderr.decode(errors="replace"))
             break
+        if guided:
+            if result.coverage is None:
+                raise ValueError("missing checkpoint trace, rebuild the C target")
+            if result.coverage & ~mask:
+                mask |= result.coverage
+                if request and request not in pool:
+                    pool.append(request)
         path = directory / f"case-{generated:04d}.json"
         save(path, result, digest, source=strategy,
              generation={**config, "index": generated})
@@ -43,6 +54,9 @@ def run(target, strategy, seed, count, output):
                "generated": generated, "accepted": generated, "executions": executions,
                "launch_errors": generated - executions, "duplicates": executions - len(seen),
                "failing_cases": failures, "outcomes": dict(outcomes)}
+    if guided:
+        summary.update(checkpoints=mask.bit_count(), total_checkpoints=12,
+                       retained_inputs=len(pool) - len(CORPUS))
     report = json.dumps(summary, indent=2)
     (directory / "summary.json").write_text(report + "\n", encoding="utf-8")
     print(report)
@@ -55,7 +69,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--target", required=True, type=Path)
     parser.add_argument("--strategy", required=True,
-                        choices=("random", "mutation", "boundary", "protocol"))
+                        choices=("random", "mutation", "boundary", "protocol", "guided"))
     parser.add_argument("--seed", type=int, default=0, help="Random and mutation only")
     parser.add_argument("--count", type=int, default=32, help="Maximum cases, 1 to 1000")
     parser.add_argument("--output", type=Path, default=Path("artifacts"))

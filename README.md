@@ -2,7 +2,7 @@
 
 *Exploring AI-Assisted Protocol Fuzzing for Embedded Systems*
 
-> **Phase 3 offline workflow complete.** A LangGraph workflow with a scripted model and four conventional generators use the same Python harness, independent protocol oracle and replay format. Live LLM evaluation remains planned.
+> **Phase 4 complete. Phase 5 has an offline pilot.** The harness measures parser checkpoints, groups failures, reduces inputs and runs controlled comparisons. Hosted inference is optional. The pilot uses a scripted model.
 
 Embedded software often accepts compact binary messages that must be parsed safely despite malformed or unexpected input. Fuzzing can exercise these parsers, but different test generation strategies may reach different behaviors at different costs.
 
@@ -33,7 +33,7 @@ flowchart LR
     F --> L
 ```
 
-LangGraph is proposed for planning and adaptation. Deterministic Python code will validate response formats and execution limits while allowing deliberately malformed protocol bytes to reach the target. Model output will be treated as untrusted data; model-generated code will not be executed. The [architecture document](docs/architecture.md) explains component boundaries and planned safeguards.
+LangGraph controls proposal and execution steps. Python validates the response format and resource limits while allowing deliberately malformed protocol bytes to reach the target. See the [architecture](docs/architecture.md).
 
 | Technology | Role | Current state |
 | --- | --- | --- |
@@ -41,7 +41,8 @@ LangGraph is proposed for planning and adaptation. Deterministic Python code wil
 | C | Local synthetic target | Implemented and tested on Windows |
 | Python | Harness, four generators, protocol oracle and replay | Implemented |
 | LangGraph `StateGraph` | Bounded proposal and feedback loop | Tested with a scripted model |
-| Coverage tooling and an LLM provider | Instrumentation and optional agent inference | To be selected |
+| C checkpoints | 12 parser outcomes and guided mutation | Tested on Windows |
+| OpenRouter | Optional hosted Gemma proposals | HTTP fixture tested, live run pending |
 
 ## Roadmap
 
@@ -49,9 +50,9 @@ LangGraph is proposed for planning and adaptation. Deterministic Python code wil
 - [x] **Phase 1:** Documented binary protocol and local C reference and challenge targets.
 - [x] **Phase 2:** Shared execution harness, conventional baselines, saved inputs, and basic replay.
 - [x] **Phase 3:** Bounded LangGraph agent with structured output and mock-model tests.
-- [ ] **Phase 4:** Coverage guidance, failure minimization, and improved deduplication.
+- [x] **Phase 4:** Coverage guidance, failure minimization, and improved deduplication.
 - [ ] **Phase 5:** Reproducible benchmarking and comparison.
-- [ ] **Phase 6:** Optional hardware integration.
+
 
 Milestones and acceptance criteria are in the [development roadmap](docs/development-roadmap.md). The [protocol specification](docs/protocol-design.md) defines the Phase 1 wire format.
 
@@ -81,10 +82,11 @@ python -m embeddedfuzz.fuzz --target build/fault-1.exe --strategy protocol --cou
 | --- | --- |
 | `random` | Uniform length from 0 through 256 and random bytes |
 | `mutation` | One bit flip, deletion, insertion or replacement on a randomly selected normal request |
+| `guided` | Retain mutations reaching new parser checkpoints and mutate the growing pool |
 | `boundary` | 32 fixed cases around payload, sensor ID, length and framing limits |
 | `protocol` | 43 fixed cases covering commands, versions, structural errors and payload combinations |
 
-The two randomized strategies use a local PRNG with seed 0 by default. Fixed lists stop when exhausted. The execution cap defaults to 32 and accepts 1 through 1000. Duplicates run and count toward the cap.
+Randomized strategies use a local PRNG with seed 0 by default. Fixed lists stop when exhausted. The execution cap defaults to 32 and accepts 1 through 1000. Duplicates run and count toward the cap.
 
 Each run creates a new directory under `artifacts/` with one replayable JSON file per execution and a `summary.json` containing counts and configuration. Use the printed case path with `--replay` below. Exit 1 flags failing cases, including expected findings on challenge builds. Multiple cases may expose the same fault. These diagnostic runs do not establish comparative performance.
 
@@ -115,6 +117,18 @@ python -m embeddedfuzz --target build/fault-2.exe --replay artifacts/sensor.json
 The first command exits with 1 because the challenge target accepts sensor 255. It saves the request, expected and actual responses, diagnostics, exit code, classification, timing, limits and binary hash. Choose a new filename for each recording.
 
 Replay checks the selected binary's SHA-256 and runs the saved bytes twice in fresh processes. Exit 0 means both observations match, including the original failure. Timing can vary. Exit 1 indicates changed behavior and exit 2 indicates a setup or record error.
+
+### Analyze failures and run a benchmark
+
+Rebuild the four C targets below to enable checkpoints. After installing the agent requirements, run the following from the repository root.
+
+```sh
+python -m embeddedfuzz.fuzz --strategy guided --target build/reference.exe --seed 42 --count 48
+python -m embeddedfuzz.benchmark --seeds 42 73 --count 12 --seconds 0.25
+python -m unittest discover -s tests -v
+```
+
+The benchmark runs offline by default. It writes a Markdown report, raw cases, trial metrics, configuration and executable hashes to a new directory under `artifacts/`. See the [experiment guide](docs/experiments.md) for grouping, reduction, the hosted free model option and interpretation.
 
 ### Build the C targets
 
@@ -148,6 +162,6 @@ The expected output is `00 00 00`. The [architecture](docs/architecture.md) and 
 
 ## Limits and future work
 
-The initial proposal uses one request per process and three commands without a checksum. It models parser behavior, not an MCU, peripherals, firmware timing, or interrupts. Synthetic faults and educational baselines limit what results can establish about real firmware and mature coverage-guided fuzzers. Coverage instrumentation and model variability also affect comparisons; see the [evaluation plan](docs/research-questions.md). Stateful sequences and hardware integration are future work after a reproducible local comparison exists.
+The parser handles one request per process and three commands without a checksum. The study covers a synthetic host process. MCU timing, peripherals, interrupts and physical hardware are outside its scope. The small fault set, hand-written baselines, instrumentation and model variability limit generalization.
 
 Contributions should follow [CONTRIBUTING.md](CONTRIBUTING.md). This project is licensed under the [MIT License](LICENSE).

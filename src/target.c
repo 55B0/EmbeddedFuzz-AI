@@ -36,10 +36,22 @@ struct response {
     uint8_t data[MAX_PAYLOAD];
 };
 
+/* Stable checkpoint IDs, shared by every build. One request per process. */
+static unsigned checkpoints;
+
+static void hit(unsigned id)
+{
+    checkpoints |= 1u << id;
+}
+
 static struct response handle_request(const uint8_t *frame, size_t size)
 {
-    if (size < HEADER_SIZE || size > MAX_FRAME ||
-        frame[0] != 0x45 || frame[1] != 0x46) {
+    if (size < HEADER_SIZE || size > MAX_FRAME) {
+        hit(0);
+        return (struct response){.status = INVALID_FRAME};
+    }
+    if (frame[0] != 0x45 || frame[1] != 0x46) {
+        hit(1);
         return (struct response){.status = INVALID_FRAME};
     }
 
@@ -51,18 +63,22 @@ static struct response handle_request(const uint8_t *frame, size_t size)
 #else
     if (length > MAX_PAYLOAD || length != available) {
 #endif
+        hit(2);
         return (struct response){.status = INVALID_FRAME};
     }
     if (frame[2] != 1) {
+        hit(3);
         return (struct response){.status = UNSUPPORTED_VERSION};
     }
 
     const uint8_t *payload = frame + HEADER_SIZE;
     switch (frame[3]) {
     case 1: /* PING */
+        hit(length == 0 ? 4 : 5);
         return (struct response){.status = length == 0 ? OK : INVALID_PAYLOAD};
     case 2: { /* READ_SENSOR */
         if (length != 1) {
+            hit(6);
             return (struct response){.status = INVALID_PAYLOAD};
         }
         uint8_t sensor = payload[0];
@@ -70,12 +86,15 @@ static struct response handle_request(const uint8_t *frame, size_t size)
         sensor &= 1;
 #endif
         if (sensor > 1) {
+            hit(7);
             return (struct response){.status = INVALID_PAYLOAD};
         }
+        hit(8);
         return (struct response){.status = OK, .length = 2,
                                  .data = {sensor == 0 ? 100 : 200, 0}};
     }
     case 3: { /* ECHO */
+        hit(length == MAX_PAYLOAD ? 10 : 9);
         size_t copy_length = length;
 #if EF_FAULT == 1
         if (copy_length == MAX_PAYLOAD) {
@@ -87,11 +106,12 @@ static struct response handle_request(const uint8_t *frame, size_t size)
         return result;
     }
     default:
+        hit(11);
         return (struct response){.status = UNSUPPORTED_COMMAND};
     }
 }
 
-int main(void)
+int main(int argc, char **argv)
 {
 #ifdef _WIN32
     if (_setmode(_fileno(stdin), _O_BINARY) == -1 ||
@@ -110,6 +130,9 @@ int main(void)
     }
 
     const struct response result = handle_request(frame, count);
+    if (argc == 2 && strcmp(argv[1], "--trace") == 0) {
+        fprintf(stderr, "EF1:%03x\n", checkpoints);
+    }
     uint8_t wire[RESPONSE_HEADER + MAX_PAYLOAD] = {
         (uint8_t)result.status, (uint8_t)result.length,
         (uint8_t)(result.length >> 8)

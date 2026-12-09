@@ -38,13 +38,15 @@ def save(path: Path, result: Result, digest: str, *, source="manual", generation
     }
     if generation is not None:
         record["generation"] = generation
+    if result.coverage is not None:
+        record["coverage_mask"] = result.coverage
     path.parent.mkdir(parents=True, exist_ok=True)
     with path.open("x", encoding="utf-8") as output:
         json.dump(record, output, indent=2)
         output.write("\n")
 
 
-def replay(path: Path, target: Path) -> int:
+def load_record(path: Path, target: Path) -> dict:
     with path.open("rb") as source:
         data = source.read(65537)
     if len(data) > 65536:
@@ -60,10 +62,17 @@ def replay(path: Path, target: Path) -> int:
         record.get("observation"), dict
     ):
         raise ValueError("missing request or observation")
+    if len(bytes.fromhex(record["request_hex"])) > 256:
+        raise ValueError("record exceeds the request limit")
+    return record
+
+
+def replay(path: Path, target: Path) -> int:
+    record = load_record(path, target)
     request = bytes.fromhex(record["request_hex"])
     matched = True
     for attempt in (1, 2):
-        result = execute(target, request, **record["limits"])
+        result = execute(target, request, trace="coverage_mask" in record, **record["limits"])
         if result.classification == "HARNESS_ERROR":
             raise ValueError(result.stderr.decode(errors="replace"))
         same = observation(result) == record["observation"]

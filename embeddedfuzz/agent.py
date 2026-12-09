@@ -1,4 +1,4 @@
-"""Offline LangGraph experiment with a scripted proposal model."""
+"""Bounded LangGraph experiment with a scripted or hosted proposal model."""
 
 import argparse
 import json
@@ -13,6 +13,7 @@ from langgraph.graph import END, START, StateGraph
 
 from .generators import frame
 from .harness import execute
+from .provider import OpenRouter
 from .replay import binary_hash, save
 
 
@@ -28,6 +29,8 @@ class State(TypedDict):
 
 def mock_model(index, feedback):
     """Illustrate a feedback decision using only public protocol rules."""
+    if feedback:
+        feedback = feedback.split()[0]
     if index == 0:
         request = frame(2, b"\x00")
     elif index == 1 and feedback == "SUCCESS":
@@ -64,19 +67,25 @@ def propose_with_timeout(model, index, feedback, seconds):
 
 
 def run(target, directory, *, count=4, max_calls=8, feedback=True,
-        model=mock_model, seconds=30):
+        model=mock_model, seconds=30, trace=False, coverage_feedback=False,
+        dispatch=None, deadline=None):
     if not (1 <= count <= 100 and 1 <= max_calls <= 200 and 0 < seconds <= 300):
         raise ValueError("count must be 1–100, calls 1–200 and seconds in (0, 300]")
     digest = binary_hash(target)
     directory.mkdir(parents=True, exist_ok=True)
     folder = Path(mkdtemp(prefix="agent-", dir=directory))
     print(f"Records: {folder}")
-    deadline = time.monotonic() + seconds
+    if deadline is None:
+        deadline = time.monotonic() + seconds
+    hosted = isinstance(model, OpenRouter)
     config = {"feedback": feedback, "count": count, "max_calls": max_calls,
-              "seconds": seconds, "model": "scripted" if model is mock_model else "custom"}
+              "seconds": seconds, "coverage_feedback": coverage_feedback and feedback,
+              "model": "scripted" if model is mock_model else type(model).__name__}
     attempts = []
 
     def propose(state):
+        if hosted and not model.ready(deadline):
+            return {"stop": "deadline"}
         remaining = deadline - time.monotonic()
         if remaining <= 0:
             return {"stop": "deadline"}
@@ -86,12 +95,15 @@ def run(target, directory, *, count=4, max_calls=8, feedback=True,
         attempts.append(attempt)
         update = {"calls": state["calls"] + 1, "request": None}
         try:
-            raw, error = propose_with_timeout(model, index, observation, min(5, remaining))
+            raw, error = propose_with_timeout(model, index, observation,
+                                              min(20 if hosted else 5, remaining))
         except Empty:
             attempt["error"] = "timeout"
             return {**update, "stop": "model_timeout"}
         if error:
             attempt["error"] = error
+            if hosted:
+                update["stop"] = "provider_error"
         else:
             try:
                 update["request"] = decode(raw)
@@ -107,16 +119,27 @@ def run(target, directory, *, count=4, max_calls=8, feedback=True,
     def test(state):
         if time.monotonic() >= deadline:
             return {"stop": "deadline"}
-        result = execute(target, state["request"])
+        if dispatch is None:
+            result = execute(target, state["request"], trace=trace or coverage_feedback)
+        else:
+            result = dispatch(state["request"])
+            if result is None:
+                return {"stop": "deadline"}
         if result.classification == "HARNESS_ERROR":
             return {"stop": "harness_error"}
         number = state["executions"] + 1
-        save(folder / f"case-{number:04d}.json", result, digest,
-             source="langgraph", generation={**config, "call": state["calls"]})
-        print(f"{number}: {result.request.hex(' ')} -> {result.classification}")
+        if dispatch is None:
+            save(folder / f"case-{number:04d}.json", result, digest,
+                 source="langgraph", generation={**config, "call": state["calls"]})
+            print(f"{number}: {result.request.hex(' ')} -> {result.classification}")
+        observation = result.classification
+        if coverage_feedback and feedback:
+            if result.coverage is None:
+                raise ValueError("rebuild C targets with checkpoint support")
+            observation += f" checkpoint={result.coverage.bit_length() - 1}"
         failed = result.classification not in ("SUCCESS", "EXPECTED_REJECTION")
         return {"executions": number, "retries": 0, "request": None,
-                "feedback": result.classification if feedback else None,
+                "feedback": observation if feedback else None,
                 "failures": state["failures"] + int(failed)}
 
     def route(state):
@@ -139,6 +162,8 @@ def run(target, directory, *, count=4, max_calls=8, feedback=True,
     summary = {**config, "stop": stop, "calls": final["calls"],
                "executions": final["executions"], "failures": final["failures"],
                "attempts": attempts}
+    if hosted:
+        summary["provider_requests"] = model.requests
     (folder / "summary.json").write_text(json.dumps(summary, indent=2), encoding="utf-8")
     print(f"Stopped: {stop}, {final['calls']} calls, {final['executions']} executions")
     return summary
@@ -150,10 +175,18 @@ def main():
     parser.add_argument("--count", type=int, default=4)
     parser.add_argument("--max-calls", type=int, default=8)
     parser.add_argument("--no-feedback", action="store_true")
+    parser.add_argument("--openrouter", action="store_true", help="Use the hosted free model")
+    parser.add_argument("--coverage-feedback", action="store_true")
     args = parser.parse_args()
     try:
+        model = mock_model
+        if args.openrouter:
+            if args.max_calls > 20:
+                parser.error("hosted mode allows at most 20 calls per invocation")
+            model = OpenRouter(seed=0)
         report = run(args.target, Path("artifacts"), count=args.count,
-                     max_calls=args.max_calls, feedback=not args.no_feedback)
+                     max_calls=args.max_calls, feedback=not args.no_feedback,
+                     coverage_feedback=args.coverage_feedback, model=model)
     except (OSError, ValueError) as error:
         parser.error(str(error))
     if report["stop"] != "complete":

@@ -1,6 +1,6 @@
 # Development roadmap
 
-Phases 0 through 3 are complete through the offline mock workflow. Phase 1 builds and conformance checks passed on Windows with MSVC 14.44.
+Phases 0 through 4 are complete. Windows builds use MSVC 14.44. The Phase 5 pilot uses a scripted agent.
 
 ## Phase 0 — Foundation
 
@@ -36,7 +36,7 @@ Phases 0 through 3 are complete through the offline mock workflow. Phase 1 build
 
 ## Phase 4 — Feedback and analysis
 
-- [ ] Compatible coverage guidance where supported, failure minimization, and improved deduplication.
+- [x] Parser checkpoint guidance, failure minimization and symptom grouping.
 - **Learning:** Instrumentation, failure signatures, and root-cause attribution limits.
 - **Outcome:** Replay and minimize one known failure; produce a documented duplicate grouping.
 - **Acceptance:** Minimization preserves the replayed symptom; attribution rules distinguish known and unclassified failures; coverage numerator, denominator, and feedback-access policies are fixed before comparisons. Missing instrumentation is documented.
@@ -50,14 +50,6 @@ Phases 0 through 3 are complete through the offline mock workflow. Phase 1 build
 - **Acceptance:** Configurations and raw evidence support the report; replay confirms credited discoveries; unknown usage and incomplete runs are visible; primary outcomes and variation are reported alongside negative or inconclusive findings.
 - **Dependencies:** Earlier runtime phases and the [evaluation plan](research-questions.md). Exact budgets and trial count follow a pilot.
 
-## Phase 6 — Optional hardware
-
-- [ ] Evaluate a specific device only after the local study is reproducible.
-- **Learning:** Transport, reset behavior, timing, and hardware observability.
-- **Outcome:** A bounded adapter can replay a documented benign input on a selected device.
-- **Acceptance:** Define device-specific limits, reset/recovery, authorization, and observability before execution; publish limitations relative to the local target.
-- **Dependencies:** A completed local comparison and a separately chosen hardware scope.
-
 ## Recommended next task
 
-Start Phase 4 by minimizing one replayable mismatch while preserving its symptom. Document the grouping rule before counting distinct failures.
+Run a small hosted pilot using the [experiment guide](experiments.md), review latency and rejected proposals, then freeze trial counts and budgets for a measured comparison.

@@ -18,10 +18,10 @@ def random_bytes(seed):
         yield rng.randbytes(rng.randint(0, 256))
 
 
-def mutations(seed):
+def mutations(seed, corpus=CORPUS):
     rng = random.Random(seed)
     while True:
-        data = bytearray(rng.choice(CORPUS))
+        data = bytearray(rng.choice(corpus))
         index = rng.randrange(len(data))
         operation = rng.choice(("flip", "delete", "insert", "replace"))
         if operation == "flip":

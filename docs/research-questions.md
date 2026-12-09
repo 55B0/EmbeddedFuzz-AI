@@ -1,6 +1,6 @@
 # Research questions and evaluation plan
 
-**Status:** Proposed methodology. No experiments or measurements exist.
+**Status:** The [experiment guide](experiments.md) specifies the implemented offline pilot and hosted option. The following design describes the intended study.
 
 ## Questions and minimum study
 
@@ -74,7 +74,7 @@ Retain exact executed bytes, not only digests; generator seed and configuration;
 
 Distinguish candidate count, accepted count, search executions, and replay executions. Report both raw reproducible failures and distinct attributed known bugs. Record total search time, target execution time, first-discovery timestamps, duplicate rate with its denominator, and schema rejection counts. If cost is estimated, record the pricing basis and date; unavailable usage is unknown, not zero.
 
-Coverage tooling is unselected. Recommend source branch coverage on the same instrumented build, reporting covered and total branches in the target parser while excluding harness and runtime code. Freeze the denominator and aggregation method before comparison, and reset coverage records between trials. If unavailable, omit the metric explicitly. Sanitizer and coverage overhead must be consistent and disclosed.
+The pilot measures 12 explicitly instrumented parser outcomes. A future source branch study would need a separate, fixed denominator and compatible instrumentation across trials.
 
 ## Trials and interpretation
 

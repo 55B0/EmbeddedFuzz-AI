@@ -1,8 +1,8 @@
 # Proposed architecture
 
-**Status:** The C targets, Python process harness, independent protocol oracle, four conventional generators, JSON recording and replay are implemented. LangGraph runs with a scripted model. Live inference and comparative evaluation are planned.
+**Status:** The C targets, Python process harness, protocol oracle, conventional generators, LangGraph workflow, checkpoint instrumentation, replay and benchmark runner are implemented. Hosted inference needs an OpenRouter key. See the [experiment guide](experiments.md).
 
-The offline graph alternates between proposing a JSON byte array and testing validated bytes. The model sees only the execution index and optionally the last outcome category. The controller handles retry and call limits. A model timeout stops the graph and bounds the caller's wait. A live provider adapter will need its own request cancellation and usage controls.
+The offline graph takes an execution index and optional outcome. In hosted mode the adapter supplies protocol rules and up to three prior generated proposals. The controller handles retries, call limits and deadlines. A timed-out HTTP request may still complete at the provider.
 
 ## Smallest useful system
 
@@ -43,6 +43,6 @@ Keep credentials in local environment configuration. Never expose credentials in
 
 ## Deferred decisions
 
-Recommend a Linux host or WSL with a C compiler and sanitizers as the initial reproducible environment; document the actual toolchain in Phase 1. Compiler versions, coverage instrumentation, and model provider remain unselected. Coverage measurement must use the same instrumentation within a comparison.
+Local builds were verified with MSVC on Windows. The study uses 12 explicit C checkpoints and an optional OpenRouter adapter. Compiler branch instrumentation remains an extension.
 
 Defer persistent processes, stateful frame sequences, real firmware, hardware, multiple agents, and external services. These change reset semantics, execution boundaries, or experimental variables and should follow a working local study.
